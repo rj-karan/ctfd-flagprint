@@ -469,7 +469,10 @@ def automation(per_team=()):
         rows[event.submitter_account_id]["bait"].append(event)
     order = {"signed": 0, "link": 1, "declared": 2}
     for sighting in sorted(AgentSighting.query.all(), key=lambda s: (order[s.evidence], s.first)):
-        rows[sighting.account_id]["seen"].append(sighting)
+        seen = rows[sighting.account_id]["seen"]
+        if sighting.evidence == "declared" and any(s.agent == sighting.agent and s.evidence == "signed" for s in seen):
+            continue  # the verified signature already says it
+        seen.append(sighting)
     for account_id, count in _invented_flags(per_team).items():
         if count:
             rows[account_id]["invented"] = count

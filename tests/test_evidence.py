@@ -203,6 +203,14 @@ def test_ai_trap_is_off_by_default_then_catches_its_decoy():
         page = admin.get("/admin/flagprint?section=automation").get_data(as_text=True)
         assert "decoy of alice" in page and "nothing here proves how a challenge was solved" in page
         assert _attempt(alice, challenge_id, flag_for(PersonalChallenge.query.get(challenge_id), 2))["status"] == "correct"
+
+        # Agents often solve first and send the decoy afterwards, when CTFd no longer calls fail().
+        BaitEvent.query.delete()
+        assert _attempt(alice, challenge_id, "wrong")["status"] == "already_solved"
+        assert BaitEvent.query.count() == 0
+        result = _attempt(alice, challenge_id, decoy)
+        assert (result["status"], result["message"]) == ("already_solved", "Incorrect but you already solved this")
+        assert [(e.submitter_account_id, e.owner_account_id) for e in BaitEvent.query.all()] == [(2, 2)]
     destroy_ctfd(app)
 
 

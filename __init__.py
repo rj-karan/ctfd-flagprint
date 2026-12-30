@@ -368,9 +368,13 @@ class PersonalValueChallenge(BaseChallenge):
     @classmethod
     def attempt(cls, challenge, request):
         data = request.form or request.get_json()
-        verdict = classify(challenge, data["submission"], current_account_id())
+        account_id = current_account_id()
+        verdict = classify(challenge, data["submission"], account_id)
         if verdict.status == "correct":
             return True, "Correct"
+        if verdict.status == "decoy" and Solves.query.filter_by(challenge_id=challenge.id, account_id=account_id).first():
+            # CTFd does not call fail() once a challenge is solved, and agents often solve first.
+            _record_bait(get_current_user(), account_id, challenge, verdict.owner_account_id, data["submission"].strip(), request)
         # A shared flag looks like any wrong answer to the player; fail() logs it for the organizers.
         return False, "Incorrect"
 

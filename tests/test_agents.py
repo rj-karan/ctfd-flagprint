@@ -1,6 +1,5 @@
 """Naming AI agents, the private trap link, invented flags, AI declarations and questions to teams."""
 import base64
-import json
 import re
 import time
 
@@ -113,6 +112,10 @@ def test_signed_agent_is_proven_and_forgeries_are_not(monkeypatch):
         assert visit(operator.headers()) == [("Manus", "signed")]
         assert visit(operator.headers(path="/challenges")) == [("Manus", "signed")]
         assert operator.fetched == ["https://api.manus.im/.well-known/http-message-signatures-directory"]  # cached
+
+        evidence._recent.clear()
+        alice.get("/challenges", headers={"User-Agent": MANUS})  # unsigned too: listed once, as verified
+        assert [s.evidence for s in evidence.automation()[0]["seen"]] == ["signed"] and AgentSighting.query.count() == 2
 
         claimed = [("Manus", "declared")]
         assert visit({}) == claimed
