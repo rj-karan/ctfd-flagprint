@@ -36,7 +36,8 @@
 
 Flagprint is a plugin for [CTFd](https://github.com/CTFd/CTFd). Each team gets a flag nobody else has, usually inside
 a file built just for them. When Team B submits Team A's flag, Team B sees a plain "Incorrect". You see who copied,
-whose flag it was, and when.
+whose flag it was, and when. It also shows which teams look like they are using AI agents or scripts, so you know who
+to ask.
 
 ## Why
 
@@ -222,6 +223,10 @@ New shares pop up on whatever admin page you're on:
 **Automation** answers two questions: is something other than a person playing, and which AI is it?
 
 <p align="center">
+  <img src="docs/images/ai-trap.gif" alt="A challenge looks normal to players, AI tools also read a hidden note with a private link and a decoy flag, and the Automation tab shows which AI opened it and for which team" width="880">
+</p>
+
+<p align="center">
   <img src="docs/images/automation.png" alt="Automation tab: which AI was identified and how, decoys, invented flags, scripts, fast solves, and whether that matches the team's declaration">
 </p>
 
@@ -230,13 +235,15 @@ New shares pop up on whatever admin page you're on:
 | **Verified signature** | The request came from that AI service. Manus, ChatGPT's cloud browser and Google's agent sign requests ([Web Bot Auth](https://datatracker.ietf.org/wg/webbotauth/about/)), and Flagprint checks the signature against the operator's published key | What the AI was asked to do |
 | **Opened trap link** | Something fetched an address found only in that team's challenge, and gave that AI's name | The name comes from the user agent, which can be faked |
 | **Names itself** | The client sent an AI's or CTFd bot's user agent: Manus, Claude Code, Gemini CLI, the CTFd MCP servers and others | Also a user agent |
-| **Decoy submitted** | Something followed a note written for AI tools | Someone reading the page source could submit it by hand |
+| **Decoy submitted** | Something followed a note written for AI tools, before or after solving | Someone reading the page source could submit it by hand |
 | **Invented flags** | Right format, but a code nobody was ever given. Stuck language models guess plausible flags | One can be an honest mistake; near misses of the team's own flag aren't counted |
 | **Token or script submissions** | A program sent them | That it was AI: plenty of players script |
 | **Fast solves and bursts** | Solved within a minute of opening, or four or more solves in five minutes | Why. Challenges most teams solve that quickly are left out |
 
 **What can't be seen:** AI in a separate chat window, and agents that drive the player's own browser, such as Claude in
-Chrome, Perplexity Comet and Manus Browser Operator. They look like that player. An empty tab never means "no AI".
+Chrome, Perplexity Comet and Manus Browser Operator. They look like that player. An agent that solves
+with its own `curl` or Python shows up as a script, without its name, and one that acts like a browser and ignores the
+note leaves nothing. An empty tab never means "no AI".
 
 Nothing here is scored and nobody is banned automatically. What worked for other events is the combination: use the
 signals to choose who to ask, then ask.
