@@ -140,6 +140,21 @@ def decoy_for(challenge, account_id):
     return f"{_decoy_prefix(challenge)}{{{_decoy_code(challenge.id, account_id)}}}"
 
 
+def link_code(challenge_id, account_id):
+    """Authenticates an account's private trap link, so nobody can open one in another team's name."""
+    return hmac.new(_secret(), f"link:{challenge_id}:{account_id}".encode(), hashlib.sha256).hexdigest()[:DECOY_CODE_LENGTH]
+
+
+def invented(challenge, submission, account_id, index):
+    """A submission in the exact shape of this challenge's flag with a code nobody was ever given. One or two wrong
+    characters in the account's own code is a misread flag, not an invented one."""
+    match = _template_pattern(challenge).fullmatch(submission.strip())
+    if not match or match.group(1) in index:
+        return False
+    own = team_code(challenge.id, account_id, 0)
+    return sum(a == b for a, b in zip(match.group(1), own)) < TEAM_CODE_LENGTH - 2
+
+
 def decoy_owner(challenge, submission):
     match = re.fullmatch(re.escape(_decoy_prefix(challenge)) + rf"\{{([0-9a-f]{{{DECOY_CODE_LENGTH}}})\}}", submission)
     if not match:

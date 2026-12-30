@@ -135,3 +135,49 @@ class BaitEvent(db.Model):
 
     challenge = db.relationship("Challenges", foreign_keys=[challenge_id], lazy="joined")
     user = db.relationship("Users", foreign_keys=[user_id], lazy="joined")
+
+
+class AgentSighting(db.Model):
+    """An AI agent or CTFd bot recognised on an account's requests, or on the account's private trap link."""
+
+    __tablename__ = "flagprint_agents"
+    id = db.Column(db.Integer, primary_key=True)
+    account_id = db.Column(db.Integer, nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"))  # empty: link opened without login
+    challenge_id = db.Column(db.Integer, db.ForeignKey("challenges.id", ondelete="CASCADE"))  # set for link visits
+    agent = db.Column(db.String(64), nullable=False)
+    kind = db.Column(db.String(16), nullable=False)  # ai | ctfd-bot | tool | browser
+    evidence = db.Column(db.String(16), nullable=False)  # signed | link | declared
+    user_agent = db.Column(db.String(256), nullable=False, default="")
+    ip = db.Column(db.String(46))
+    first = db.Column(db.DateTime, nullable=False, default=datetime.datetime.utcnow)
+    last = db.Column(db.DateTime, nullable=False, default=datetime.datetime.utcnow)
+
+    challenge = db.relationship("Challenges", foreign_keys=[challenge_id], lazy="joined")
+    user = db.relationship("Users", foreign_keys=[user_id], lazy="joined")
+
+
+class AiDeclaration(db.Model):
+    """What a team or user says about its own AI use."""
+
+    __tablename__ = "flagprint_declarations"
+    account_id = db.Column(db.Integer, primary_key=True, autoincrement=False)
+    level = db.Column(db.String(16), nullable=False)
+    user_id = db.Column(db.Integer, nullable=False)
+    date = db.Column(db.DateTime, nullable=False, default=datetime.datetime.utcnow)
+
+
+class Question(db.Model):
+    """Organizers asking a team how it solved something, and the team's answer."""
+
+    __tablename__ = "flagprint_questions"
+    id = db.Column(db.Integer, primary_key=True)
+    account_id = db.Column(db.Integer, nullable=False, index=True)
+    challenge_id = db.Column(db.Integer, db.ForeignKey("challenges.id", ondelete="CASCADE"))
+    question = db.Column(db.Text, nullable=False)
+    answer = db.Column(db.Text)
+    closed = db.Column(db.Boolean, nullable=False, default=False)
+    asked = db.Column(db.DateTime, nullable=False, default=datetime.datetime.utcnow)
+    answered = db.Column(db.DateTime)
+
+    challenge = db.relationship("Challenges", foreign_keys=[challenge_id], lazy="joined")

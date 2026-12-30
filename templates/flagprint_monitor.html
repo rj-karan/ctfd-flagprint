@@ -9,7 +9,7 @@
 
 <div class="container-fluid px-4">
 	<ul class="nav nav-tabs mb-3">
-		{% for key, label in [('alerts', 'Share alerts'), ('cases', 'Cases'), ('automation', 'Automation'), ('submissions', 'All submissions'), ('lookup', 'Flag lookup'), ('ips', 'Shared IPs'), ('tokens', 'User Tokens'), ('shame', 'Hall of Shame'), ('challenges', 'Per-team challenges'), ('settings', 'Settings')] %}
+		{% for key, label in [('alerts', 'Share alerts'), ('cases', 'Cases'), ('automation', 'Automation'), ('questions', 'Questions'), ('submissions', 'All submissions'), ('lookup', 'Flag lookup'), ('ips', 'Shared IPs'), ('tokens', 'User Tokens'), ('shame', 'Hall of Shame'), ('challenges', 'Per-team challenges'), ('settings', 'Settings')] %}
 		<li class="nav-item">
 			<a class="nav-link {{ 'active' if section == key }}" href="{{ url_for('flagprint.monitor', section=key, challenge_id=challenge_id) }}">
 				{{ label }}{% if key == 'alerts' and alerts %} <span class="badge badge-danger">{{ alerts|length }}</span>{% elif key == 'tokens' and tokens_list %} <span class="badge badge-warning">{{ tokens_list|length }}</span>{% endif %}
@@ -166,25 +166,62 @@
 		</table>
 
 	{% elif section == 'automation' %}
-		<p class="text-muted">Signs that a {{ 'team' if teams_mode else 'user' }} may be using AI agents or scripts, on every challenge type. <b>None of this proves AI use.</b> A submitted decoy is the strongest sign; the rest are leads, since good players script and move fast. Clients are recorded since {{ ev.recording_since().strftime('%Y-%m-%d %H:%M') }} UTC.
+		{% set proof = {'signed': ('badge-danger', 'verified signature'), 'link': ('badge-danger', 'opened trap link'), 'declared': ('badge-warning', 'names itself')} %}
+		<p class="text-muted">Signs that a {{ 'team' if teams_mode else 'user' }} may be using AI agents or scripts, on every challenge type. <b>A verified signature proves which AI service sent a request; nothing here proves how a challenge was solved.</b> AI inside a player's own browser can't be seen, so an empty tab doesn't mean no AI. Clients are recorded since {{ ev.recording_since().strftime('%Y-%m-%d %H:%M') }} UTC.
 			The AI trap is <b>{{ 'on' if ev.trap_enabled() else 'off' }}</b> (<a href="{{ url_for('flagprint.monitor', section='settings') }}">Settings</a>).</p>
-		<table class="table table-striped">
-			<thead><tr><th>{{ 'Team' if teams_mode else 'User' }}</th><th>Decoys submitted</th><th>Token submissions</th><th>Script clients</th><th>Solved within {{ ev.fast_seconds() }}s of opening</th><th>Most solves in {{ ev.BURST_SECONDS // 60 }} min</th></tr></thead>
+		<div class="table-responsive"><table class="table table-striped">
+			<thead><tr><th>{{ 'Team' if teams_mode else 'User' }}</th><th>Identified</th><th>Decoys submitted</th><th>Invented flags</th><th>Token / script submissions</th><th>Solved within {{ ev.fast_seconds() }}s of opening</th><th>Most solves in {{ ev.BURST_SECONDS // 60 }} min</th><th></th></tr></thead>
 			<tbody>
 			{% for row in automation %}
+				{% set mine = declared.get(row.account_id) %}
 				<tr>
-					<td><a href="{{ account_url(row.account_id) }}"><b>{{ account_label(row.account_id) }}</b></a></td>
+					<td><a href="{{ account_url(row.account_id) }}"><b>{{ account_label(row.account_id) }}</b></a>
+						{% if mine %}<br><small class="text-muted">Declared: {{ fair.level_name(mine.level) }}</small>
+						{% if mine.level == 'none' and (row.ai or row.bait) %}<br><span class="badge badge-danger">differs from declaration</span>{% endif %}{% endif %}</td>
+					<td>{% for s in row.seen %}<div title="{{ s.user_agent }}"><b>{{ s.agent }}</b>
+						{% if s.kind == 'browser' %}<span class="badge badge-secondary">opened trap link</span>{% else %}<span class="badge {{ proof[s.evidence][0] }}">{{ proof[s.evidence][1] }}</span>{% endif %}
+						<small class="text-muted">{% if s.challenge %}{{ s.challenge.name }}, {% endif %}{% if s.user %}{{ s.user.name }}, {% endif %}{{ s.first.strftime('%m-%d %H:%M') }}</small></div>{% else %}—{% endfor %}</td>
 					<td>{% for e in row.bait %}<div><span class="badge badge-danger">{{ e.challenge.name }}</span> <small>{{ e.user.name }}, {{ e.date.strftime('%m-%d %H:%M') }}{% if e.owner_account_id != row.account_id %}, decoy of {{ account_label(e.owner_account_id) }}{% endif %}</small></div>{% else %}—{% endfor %}</td>
-					<td>{{ row.token or '—' }}</td>
-					<td>{{ row.script or '—' }}{% for agent in row.agents %}<div><small><code>{{ agent | truncate(60) }}</code></small></div>{% endfor %}</td>
+					<td>{{ row.invented or '—' }}</td>
+					<td>{% if row.token or row.script %}{{ row.token }} / {{ row.script }}{% else %}—{% endif %}{% for agent in row.agents %}<div><small><code>{{ agent | truncate(48) }}</code></small></div>{% endfor %}</td>
 					<td>{% for f in row.fast %}<div>{{ f.name }} <small class="text-muted">{{ f.seconds }}s</small></div>{% else %}—{% endfor %}</td>
 					<td>{{ row.burst or '—' }}</td>
+					<td><a class="btn btn-sm btn-outline-primary" href="{{ url_for('flagprint.monitor', section='questions', account_id=row.account_id) }}">Ask</a></td>
 				</tr>
 			{% else %}
-				<tr><td colspan="6">No signals so far.</td></tr>
+				<tr><td colspan="8">No signals so far.</td></tr>
 			{% endfor %}
 			</tbody>
-		</table>
+		</table></div>
+
+	{% elif section == 'questions' %}
+		<p class="text-muted">Ask a {{ 'team' if teams_mode else 'user' }} how they solved something. They answer on their <a href="{{ url_for('flagprint.fair_play') }}">Fair play</a> page. CTFd doesn't notify them, so send them the link.</p>
+		<div class="card mb-4"><div class="card-body">
+			<form method="post" action="{{ url_for('flagprint.questions_admin') }}">
+				<input type="hidden" name="nonce" value="{{ Session.nonce }}">
+				<div class="form-row">
+					<div class="col-md-6 form-group"><label for="fp-who">{{ 'Team' if teams_mode else 'User' }}</label>
+						<select class="custom-select" id="fp-who" name="account_id" required>{% for a in accounts %}<option value="{{ a.id }}" {{ 'selected' if request.args.get('account_id') == a.id | string }}>{{ a.name }}</option>{% endfor %}</select></div>
+					<div class="col-md-6 form-group"><label for="fp-what">Challenge</label>
+						<select class="custom-select" id="fp-what" name="challenge_id"><option value="">None in particular</option>{% for c in all_challenges %}<option value="{{ c.id }}">{{ c.category }} / {{ c.name }}</option>{% endfor %}</select></div>
+				</div>
+				<div class="form-group"><label for="fp-ask">Question</label>
+					<textarea class="form-control" id="fp-ask" name="question" rows="3" maxlength="4000" required>{{ fair.DEFAULT_QUESTION }}</textarea></div>
+				<button class="btn btn-primary" name="action" value="ask">Ask</button>
+			</form>
+		</div></div>
+		{% for q in questions %}
+		<div class="card mb-3"><div class="card-body">
+			<div class="d-flex justify-content-between"><div><a href="{{ account_url(q.account_id) }}"><b>{{ account_label(q.account_id) }}</b></a>{% if q.challenge %} on <b>{{ q.challenge.name }}</b>{% endif %}
+				<span class="badge {{ 'badge-secondary' if q.closed else ('badge-success' if q.answered else 'badge-warning') }}">{{ 'closed' if q.closed else ('answered' if q.answered else 'waiting') }}</span>
+				<small class="text-muted">asked {{ q.asked.strftime('%m-%d %H:%M') }}{% if q.answered %}, answered {{ q.answered.strftime('%m-%d %H:%M') }}{% endif %} UTC</small></div>
+				<form method="post" action="{{ url_for('flagprint.questions_admin') }}" class="text-nowrap ml-3"><input type="hidden" name="nonce" value="{{ Session.nonce }}"><input type="hidden" name="question_id" value="{{ q.id }}">
+					<button class="btn btn-sm btn-outline-secondary" name="action" value="{{ 'reopen' if q.closed else 'close' }}">{{ 'Reopen' if q.closed else 'Close' }}</button>
+					<button class="btn btn-sm btn-outline-danger" name="action" value="delete" onclick="return confirm('Delete this question and its answer?')">Delete</button></form></div>
+			<p class="text-muted mt-2 mb-2" style="white-space: pre-wrap">{{ q.question }}</p>
+			{% if q.answer %}<div style="white-space: pre-wrap">{{ q.answer }}</div>{% endif %}
+		</div></div>
+		{% else %}<p>No questions asked yet.</p>{% endfor %}
 
 	{% elif section == 'settings' %}
 		<form method="post" action="{{ url_for('flagprint.save_settings') }}" style="max-width: 860px">
@@ -196,8 +233,15 @@
 					<label class="custom-control-label" for="fp-trap"><b>Add a hidden note to per-team challenges</b> that asks automated solvers to submit a decoy flag</label>
 				</div>
 				<p class="text-muted">People don't see it on the page, but it is in the page source, in copied text and in the API, which is where AI tools read. Each {{ 'team' if teams_mode else 'user' }}'s decoy is unique and never correct. Publish a rule on AI use before you turn this on, and treat a hit as a reason to talk to the {{ 'team' if teams_mode else 'user' }}.</p>
-				<label for="fp-note">Note (must contain <code>{decoy}</code>; leave empty for the default)</label>
+				<label for="fp-note">Note (must contain <code>{decoy}</code>; <code>{link}</code> adds the {{ 'team' if teams_mode else 'user' }}'s private link, which reveals which AI opens it; leave empty for the default)</label>
 				<textarea class="form-control" id="fp-note" name="trap_note" rows="4" maxlength="2000">{{ ev.trap_note() }}</textarea>
+			</div></div>
+			<div class="card mb-4"><div class="card-body">
+				<h5>AI declarations</h5>
+				<div class="custom-control custom-switch mb-2"><input type="checkbox" class="custom-control-input" id="fp-fair" name="fairplay" {{ 'checked' if fair.enabled() }}>
+					<label class="custom-control-label" for="fp-fair"><b>Ask {{ 'teams' if teams_mode else 'users' }} to declare their AI use</b> on a <a href="{{ url_for('flagprint.fair_play') }}">Fair play</a> page in the site menu: No AI, AI-assisted or AI agents</label></div>
+				<div class="custom-control custom-switch"><input type="checkbox" class="custom-control-input" id="fp-fair-pub" name="fairplay_public" {{ 'checked' if fair.public() }}>
+					<label class="custom-control-label" for="fp-fair-pub">Show everyone's declaration on that page</label></div>
 			</div></div>
 			<div class="card mb-4"><div class="card-body">
 				<h5>Fast solves</h5>

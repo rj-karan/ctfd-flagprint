@@ -201,7 +201,7 @@ def test_ai_trap_is_off_by_default_then_catches_its_decoy():
         assert ShareEvent.query.count() == 0 and Solves.query.count() == 0
 
         page = admin.get("/admin/flagprint?section=automation").get_data(as_text=True)
-        assert "decoy of alice" in page and "None of this proves AI use" in page
+        assert "decoy of alice" in page and "nothing here proves how a challenge was solved" in page
         assert _attempt(alice, challenge_id, flag_for(PersonalChallenge.query.get(challenge_id), 2))["status"] == "correct"
     destroy_ctfd(app)
 
