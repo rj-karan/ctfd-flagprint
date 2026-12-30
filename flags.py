@@ -127,7 +127,11 @@ def code_index(challenge_id):
 
 
 def _decoy_prefix(challenge):
-    return (challenge.flag_template or "").split("{", 1)[0] or "flag"
+    template = challenge.flag_template or ""
+    prefix = template.split("{", 1)[0]
+    if not prefix or template.startswith(prefix + TEAM_CODE_TOKEN):  # no wrapper: the text before {team} is the flag itself
+        return "flag"
+    return prefix
 
 
 def _decoy_code(challenge_id, account_id):
@@ -147,12 +151,13 @@ def link_code(challenge_id, account_id):
 
 def invented(challenge, submission, account_id, index):
     """A submission in the exact shape of this challenge's flag with a code nobody was ever given. One or two wrong
-    characters in the account's own code is a misread flag, not an invented one."""
+    characters in any code of the account's own is a misread flag, not an invented one."""
     match = _template_pattern(challenge).fullmatch(submission.strip())
     if not match or match.group(1) in index:
         return False
-    own = team_code(challenge.id, account_id, 0)
-    return sum(a == b for a, b in zip(match.group(1), own)) < TEAM_CODE_LENGTH - 2
+    return not any(
+        owner == account_id and sum(a == b for a, b in zip(match.group(1), code)) >= TEAM_CODE_LENGTH - 2
+        for code, (owner, _) in index.items())
 
 
 def decoy_owner(challenge, submission):

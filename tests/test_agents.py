@@ -1,5 +1,6 @@
 """Naming AI agents, the private trap link, invented flags, AI declarations and questions to teams."""
 import base64
+import datetime
 import re
 import time
 
@@ -7,9 +8,9 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from CTFd.models import Users
+from CTFd.models import Users, db
 from CTFd.plugins.flagprint import agents, evidence, fairplay
-from CTFd.plugins.flagprint.flags import decoy_for, flag_for, link_code
+from CTFd.plugins.flagprint.flags import decoy_for, flag_for, link_code, regenerate
 from CTFd.plugins.flagprint.models import AgentSighting, AiDeclaration, PersonalChallenge, Question
 from CTFd.utils import set_config
 from CTFd.utils.security.auth import generate_user_token
@@ -219,6 +220,12 @@ def test_invented_flags_are_counted_but_misread_ones_are_not():
         assert evidence._invented_flags([PersonalChallenge.query.get(challenge_id)])[2] == 1
         page = admin.get("/admin/flagprint?section=automation")
         assert page.status_code == 200 and "alice" in page.get_data(as_text=True)
+
+        regenerate(challenge_id, [2])  # a misread new flag is not an invention either
+        new = flag_for(PersonalChallenge.query.get(challenge_id), 2)
+        assert new != own
+        _attempt(alice, challenge_id, new[:-2] + ("0" if new[-2] != "0" else "1") + "}")
+        assert evidence._invented_flags([PersonalChallenge.query.get(challenge_id)])[2] == 1
     destroy_ctfd(app)
 
 
@@ -278,9 +285,22 @@ def test_questions_reach_only_the_team_they_were_asked_of():
 
         assert answer(bob, "stolen") is None
         assert answer(alice, "x" * (fairplay.MAX_ANSWER + 1)) is None
+        assert answer(alice, "\U0001f600" * 17000) is None  # fewer characters, but more bytes than MariaDB's TEXT holds
         assert answer(alice, "I looked at <script>") == "I looked at <script>"
         shown = admin.get("/admin/flagprint?section=questions").get_data(as_text=True)
         assert "I looked at &lt;script&gt;" in shown and "answered" in shown
         manage(action="close", question_id=str(question_id))
         assert answer(alice, "changed later") == "I looked at <script>"
+
+        form = admin.get("/admin/flagprint?section=questions&account_id=3").get_data(as_text=True)
+        assert re.search(r'<option value="3" selected', form)
+        form = admin.get("/admin/flagprint?section=questions&account_id=99").get_data(as_text=True)
+        assert not re.search(r'<option value="\d+" selected', form)
+
+        # A new account that gets a deleted account's id must not see its questions or declaration.
+        fairplay.declare(2, 2, "none")
+        Users.query.filter_by(id=2).update({"created": datetime.datetime.utcnow() + datetime.timedelta(seconds=1)})
+        db.session.commit()
+        assert fairplay.questions_for(2) == [] and 2 not in fairplay.declarations()
+        assert fairplay.answer(2, question_id, "x") == "That question is closed."
     destroy_ctfd(app)

@@ -5,7 +5,7 @@
   {% set personal = flagprint_view(challenge) %}
   {{ personal.description or challenge.html }}
   {% if personal.download %}
-    <span class="flagprint-file d-block mt-3">
+    <span class="d-block mt-3">
       <a class="btn btn-info btn-file mb-1 px-3" href="{{ personal.download.url }}" title="{{ personal.download.name }}" download>
         <i class="fas fa-download"></i> <small>{{ personal.download.name }}</small>
       </a>

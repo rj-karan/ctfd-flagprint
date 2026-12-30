@@ -169,6 +169,30 @@ def test_cases_show_context_and_export_is_safe_for_spreadsheets():
     destroy_ctfd(app)
 
 
+def test_decoy_reveals_nothing_when_the_template_has_no_wrapper():
+    app = create_ctfd(enable_plugins=True)
+    with app.app_context():
+        for template, prefix in (("S3CR3T_{team}", "flag{"), ("{team}", "flag{"), ("ctf{s3cr3t_{team}}", "ctf{")):
+            decoy = decoy_for(PersonalChallenge(id=1, flag_template=template), 2)
+            assert decoy.startswith(prefix) and "s3cr3t" not in decoy.lower()
+    destroy_ctfd(app)
+
+
+def test_damaged_zip_members_use_up_the_unpacking_budget(monkeypatch):
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as z:
+        for i in range(20):
+            z.writestr(f"{i}.txt", f"member{i:02d}" + "a" * 90_000)
+    data = archive.getvalue()
+    for i in range(20):
+        data = data.replace(f"member{i:02d}".encode(), b"MEMBERxx")  # wrong checksums
+    monkeypatch.setattr(evidence, "MAX_TRACE_BYTES", 100_000)
+    opened = []
+    real = zipfile.ZipFile.open
+    monkeypatch.setattr(zipfile.ZipFile, "open", lambda self, info, *a, **k: opened.append(info) or real(self, info, *a, **k))
+    assert len(list(evidence._contents(data))) == 1 and len(opened) <= 2
+
+
 def test_ai_trap_is_off_by_default_then_catches_its_decoy():
     app = create_ctfd(enable_plugins=True)
     with app.app_context():

@@ -516,6 +516,9 @@ def monitor():
         shame = ShameEntry.query.order_by(ShameEntry.date.desc()).all()
     if section in ("shame", "questions"):
         accounts = get_model().query.order_by(get_model().name).limit(1000).all()
+        asked = get_model().query.filter_by(id=request.args.get("account_id", type=int)).first()
+        if asked and asked not in accounts:
+            accounts.append(asked)
 
     tokens_list = []
     if section == "tokens":

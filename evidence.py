@@ -50,6 +50,7 @@ DEFAULT_FAST_SECONDS = 60
 BURST_SOLVES = 4
 BURST_SECONDS = 300
 MAX_TRACE_BYTES = 200 * 1024 * 1024
+TRACE_CHUNK = 1024 * 1024
 DECOY_SHAPE = re.compile(rb"\{[0-9a-f]{20}\}")
 
 SIGHTING_SECONDS = 60  # one database write per player and agent in this time, however many requests they send
@@ -256,14 +257,21 @@ def _contents(data):
             for info in archive.infolist():
                 if info.is_dir() or left <= 0:
                     continue
+                content = bytearray()
                 try:
                     with archive.open(info) as member:
-                        content = member.read(left)
+                        while left > 0:
+                            size = min(left, TRACE_CHUNK)
+                            left -= size  # charged before reading, so a damaged member still uses up the budget
+                            chunk = member.read(size)
+                            left += size - len(chunk)
+                            if not chunk:
+                                break
+                            content += chunk
                 except (RuntimeError, NotImplementedError, zipfile.BadZipFile, zlib.error, lzma.LZMAError,
                         EOFError, OSError, ValueError):
                     continue  # encrypted, an unknown method or damaged
-                left -= len(content)
-                yield info.filename, content
+                yield info.filename, bytes(content)
     except zipfile.BadZipFile:
         return
 
@@ -363,7 +371,7 @@ def cases():
             "challenge": event.challenge,
             "date": event.date,
             "after_owner": (event.date - solved) if solved and solved <= event.date else None,
-            # Only claim "never downloaded" for the time we were actually recording.
+            # A download from before recording began is unknown, so the page says "recorded", not "never".
             "own_file": None if not has_file or event.date < since else bool(opened and opened <= event.date),
         }
     for pair, case in grouped.items():

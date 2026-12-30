@@ -149,7 +149,7 @@
 					<td>
 						{% for item in case.challenges %}
 						<div><b>{{ item.challenge.name }}</b> <small class="text-muted">{{ item.date.strftime('%m-%d %H:%M:%S') }}{% if item.after_owner is not none %}, {{ (item.after_owner.total_seconds() // 60) | int }} min after the owner's solve{% endif %}</small>
-							{% if item.own_file is false %}<span class="badge badge-danger">never downloaded own file</span>{% elif item.own_file %}<span class="badge badge-secondary">had own file</span>{% endif %}
+							{% if item.own_file is false %}<span class="badge badge-danger">no own download recorded</span>{% elif item.own_file %}<span class="badge badge-secondary">had own file</span>{% endif %}
 						</div>
 						{% endfor %}
 					</td>
@@ -201,7 +201,7 @@
 				<input type="hidden" name="nonce" value="{{ Session.nonce }}">
 				<div class="form-row">
 					<div class="col-md-6 form-group"><label for="fp-who">{{ 'Team' if teams_mode else 'User' }}</label>
-						<select class="custom-select" id="fp-who" name="account_id" required>{% for a in accounts %}<option value="{{ a.id }}" {{ 'selected' if request.args.get('account_id') == a.id | string }}>{{ a.name }}</option>{% endfor %}</select></div>
+						<select class="custom-select" id="fp-who" name="account_id" required><option value="">Choose who to ask</option>{% for a in accounts %}<option value="{{ a.id }}" {{ 'selected' if request.args.get('account_id') == a.id | string }}>{{ a.name }}</option>{% endfor %}</select></div>
 					<div class="col-md-6 form-group"><label for="fp-what">Challenge</label>
 						<select class="custom-select" id="fp-what" name="challenge_id"><option value="">None in particular</option>{% for c in all_challenges %}<option value="{{ c.id }}">{{ c.category }} / {{ c.name }}</option>{% endfor %}</select></div>
 				</div>

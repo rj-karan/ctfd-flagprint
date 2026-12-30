@@ -4,6 +4,7 @@ import datetime
 from CTFd.models import db
 from CTFd.utils import get_config
 from CTFd.utils.dates import ctf_ended
+from CTFd.utils.modes import get_model
 
 from .models import AiDeclaration, Question
 
@@ -11,6 +12,7 @@ ENABLED_KEY = "flagprint_fairplay_enabled"
 PUBLIC_KEY = "flagprint_fairplay_public"
 ROUTE = "fair-play"
 MAX_ANSWER = 20000
+MAX_ANSWER_BYTES = 65535  # MariaDB's TEXT
 LEVELS = {
     "none": ("No AI", "Nobody used AI on challenges."),
     "assisted": ("AI-assisted", "People solved the challenges and used AI for help along the way."),
@@ -34,8 +36,14 @@ def level_name(level):
     return LEVELS[level][0] if level in LEVELS else None
 
 
+def _of_current_accounts(model, date):
+    """SQLite reuses the id of a deleted account; rows older than the account belong to the previous one."""
+    account = get_model()
+    return model.query.join(account, account.id == model.account_id).filter(date >= account.created)
+
+
 def declarations():
-    return {row.account_id: row for row in AiDeclaration.query.all()}
+    return {row.account_id: row for row in _of_current_accounts(AiDeclaration, AiDeclaration.date).all()}
 
 
 def declare(account_id, user_id, level):
@@ -54,14 +62,15 @@ def declare(account_id, user_id, level):
 
 
 def questions_for(account_id):
-    return Question.query.filter_by(account_id=account_id).order_by(Question.id.desc()).all()
+    return _of_current_accounts(Question, Question.asked).filter(
+        Question.account_id == account_id).order_by(Question.id.desc()).all()
 
 
 def answer(account_id, question_id, text):
-    question = Question.query.filter_by(id=question_id, account_id=account_id).first()
+    question = next((q for q in questions_for(account_id) if q.id == question_id), None)
     if question is None or question.closed:
         return "That question is closed."
-    if not text or len(text) > MAX_ANSWER:
+    if not text or len(text) > MAX_ANSWER or len(text.encode()) > MAX_ANSWER_BYTES:
         return f"Write an answer of up to {MAX_ANSWER:,} characters."
     question.answer, question.answered = text, datetime.datetime.utcnow()
     db.session.commit()
