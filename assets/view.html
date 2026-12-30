@@ -5,12 +5,13 @@
   {% set personal = flagprint_view(challenge) %}
   {{ personal.description or challenge.html }}
   {% if personal.download %}
-    <span class="flagprint-file d-block mt-3">
+    <span class="d-block mt-3">
       <a class="btn btn-info btn-file mb-1 px-3" href="{{ personal.download.url }}" title="{{ personal.download.name }}" download>
         <i class="fas fa-download"></i> <small>{{ personal.download.name }}</small>
       </a>
     </span>
   {% endif %}
+  {% if personal.trap %}<span aria-hidden="true" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap">{{ personal.trap }}</span>{% endif %}
   {% if personal.preview %}
     <span class="d-block text-muted mt-3"><small>Admin preview: players see their own file or variant here.</small></span>
   {% endif %}

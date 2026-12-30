@@ -34,7 +34,7 @@ jobs:
           cp -r flagprint ctfd/CTFd/plugins/flagprint
           mkdir -p ctfd/tests/flagprint
           touch ctfd/tests/flagprint/__init__.py
-          cp flagprint/tests/test_flagprint.py ctfd/tests/flagprint/
+          cp flagprint/tests/test_*.py ctfd/tests/flagprint/
 
       - name: Build the generator sandbox
         run: docker build -t flagprint/generator:latest flagprint/generator

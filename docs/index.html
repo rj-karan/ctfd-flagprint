@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flagprint: stop flag sharing in CTFd with per-team flags and files</title>
-<meta name="description" content="Flagprint is an open-source CTFd plugin that gives every team its own flag and its own challenge files, detects shared flags and tells you which team leaked them. Works on CTFd 3.8.">
+<meta name="description" content="Flagprint is an open-source CTFd plugin that gives every team its own flag and its own challenge files, detects shared flags, tells you which team leaked them and spots AI agents and scripts. Works on CTFd 3.8.">
 <link rel="canonical" href="https://zororj.me/ctfd-flagprint/">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <meta property="og:type" content="website">
@@ -51,6 +51,7 @@ footer{margin-top:60px;color:var(--muted);font-size:15px;border-top:1px solid va
 <li><b>Per-team files of any kind.</b> Swap a sample flag inside text, binaries, pcaps and zips, or let your <code>generate.py</code> build each team's file in an offline sandbox.</li>
 <li><b>Who leaked it.</b> A copied flag is a plain "Incorrect" for the player and a live alert for you, with both teams, the player, IP and time.</li>
 <li><b>Admin tools.</b> Share alerts, flag lookup, shared IPs, per-team flag regeneration, an optional Hall of Shame.</li>
+<li><b>Which AI is playing.</b> Names agents such as Manus, ChatGPT and Claude Code when they identify themselves, and an optional AI trap gives each team a private link and a decoy flag. Leads for asking a team, never an automatic ban.</li>
 <li><b>Bot kill switch.</b> See every participant API token and revoke one, a team's, or all of them: scripts and AI agents are cut off on their next request.</li>
 <li><b>Invisible to players.</b> The challenge type looks like a normal one; nothing hints that flags differ.</li>
 </ul>

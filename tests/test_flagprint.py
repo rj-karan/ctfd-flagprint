@@ -2,6 +2,7 @@ import io
 import zipfile
 
 import pytest
+from markupsafe import escape
 
 from CTFd.models import Solves, Submissions
 from CTFd.plugins.flagprint import ASSETS
@@ -598,7 +599,7 @@ def test_sandbox_status_is_shown_on_the_edit_page():
         challenge_id = _create(admin).get_json()["data"]["id"]
         page = admin.get(f"/admin/challenges/{challenge_id}").get_data(as_text=True)
         from CTFd.plugins.flagprint import files
-        assert files.sandbox_status()["detail"] in page
+        assert str(escape(files.sandbox_status()["detail"])) in page  # a Docker error has quotes in it
     destroy_ctfd(app)
 
 

@@ -78,3 +78,106 @@ class FlagRotation(db.Model):
     account_id = db.Column(db.Integer, nullable=False)
     version = db.Column(db.Integer, nullable=False, default=0)
     date = db.Column(db.DateTime, nullable=False, default=datetime.datetime.utcnow)
+
+
+# Tables added after 1.1 are new tables, never new columns: CTFd skips plugin migrations on SQLite
+# and only creates missing tables there, so a new column would break existing SQLite installs.
+
+
+class Download(db.Model):
+    """One row per distinct (challenge, player, IP, file content); repeats raise `count`."""
+
+    __tablename__ = "flagprint_downloads"
+    __table_args__ = (
+        db.UniqueConstraint("challenge_id", "user_id", "ip", "sha256", name="uq_flagprint_download"),
+    )
+    id = db.Column(db.Integer, primary_key=True)
+    challenge_id = db.Column(db.Integer, db.ForeignKey("challenges.id", ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    account_id = db.Column(db.Integer, nullable=False, index=True)
+    ip = db.Column(db.String(46), nullable=False)
+    sha256 = db.Column(db.String(64), nullable=False, index=True)
+    count = db.Column(db.Integer, nullable=False, default=1)
+    first = db.Column(db.DateTime, nullable=False, default=datetime.datetime.utcnow)
+    last = db.Column(db.DateTime, nullable=False, default=datetime.datetime.utcnow)
+
+    challenge = db.relationship("Challenges", foreign_keys=[challenge_id], lazy="joined")
+    user = db.relationship("Users", foreign_keys=[user_id], lazy="joined")
+
+
+class SubmissionClient(db.Model):
+    """What sent a submission (any challenge type): browser session or API token, and its user agent."""
+
+    __tablename__ = "flagprint_clients"
+    id = db.Column(db.Integer, primary_key=True)
+    challenge_id = db.Column(db.Integer, db.ForeignKey("challenges.id", ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    account_id = db.Column(db.Integer, nullable=False, index=True)
+    via_token = db.Column(db.Boolean, nullable=False, default=False)
+    user_agent = db.Column(db.String(256), nullable=False, default="")
+    correct = db.Column(db.Boolean, nullable=False, default=False)
+    date = db.Column(db.DateTime, nullable=False, default=datetime.datetime.utcnow)
+
+
+class BaitEvent(db.Model):
+    """A decoy flag was submitted. No challenge has it as an answer; only the AI trap or a planted file shows it."""
+
+    __tablename__ = "flagprint_bait"
+    id = db.Column(db.Integer, primary_key=True)
+    challenge_id = db.Column(db.Integer, db.ForeignKey("challenges.id", ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    submitter_account_id = db.Column(db.Integer, nullable=False, index=True)
+    owner_account_id = db.Column(db.Integer, nullable=False)  # whose decoy it was; usually the submitter's own
+    provided = db.Column(db.Text, nullable=False)
+    ip = db.Column(db.String(46))
+    user_agent = db.Column(db.String(256), nullable=False, default="")
+    date = db.Column(db.DateTime, nullable=False, default=datetime.datetime.utcnow)
+
+    challenge = db.relationship("Challenges", foreign_keys=[challenge_id], lazy="joined")
+    user = db.relationship("Users", foreign_keys=[user_id], lazy="joined")
+
+
+class AgentSighting(db.Model):
+    """An AI agent or CTFd bot recognised on an account's requests, or on the account's private trap link."""
+
+    __tablename__ = "flagprint_agents"
+    id = db.Column(db.Integer, primary_key=True)
+    account_id = db.Column(db.Integer, nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"))  # empty: link opened without login
+    challenge_id = db.Column(db.Integer, db.ForeignKey("challenges.id", ondelete="CASCADE"))  # set for link visits
+    agent = db.Column(db.String(64), nullable=False)
+    kind = db.Column(db.String(16), nullable=False)  # ai | ctfd-bot | tool | browser
+    evidence = db.Column(db.String(16), nullable=False)  # signed | link | declared
+    user_agent = db.Column(db.String(256), nullable=False, default="")
+    ip = db.Column(db.String(46))
+    first = db.Column(db.DateTime, nullable=False, default=datetime.datetime.utcnow)
+    last = db.Column(db.DateTime, nullable=False, default=datetime.datetime.utcnow)
+
+    challenge = db.relationship("Challenges", foreign_keys=[challenge_id], lazy="joined")
+    user = db.relationship("Users", foreign_keys=[user_id], lazy="joined")
+
+
+class AiDeclaration(db.Model):
+    """What a team or user says about its own AI use."""
+
+    __tablename__ = "flagprint_declarations"
+    account_id = db.Column(db.Integer, primary_key=True, autoincrement=False)
+    level = db.Column(db.String(16), nullable=False)
+    user_id = db.Column(db.Integer, nullable=False)
+    date = db.Column(db.DateTime, nullable=False, default=datetime.datetime.utcnow)
+
+
+class Question(db.Model):
+    """Organizers asking a team how it solved something, and the team's answer."""
+
+    __tablename__ = "flagprint_questions"
+    id = db.Column(db.Integer, primary_key=True)
+    account_id = db.Column(db.Integer, nullable=False, index=True)
+    challenge_id = db.Column(db.Integer, db.ForeignKey("challenges.id", ondelete="CASCADE"))
+    question = db.Column(db.Text, nullable=False)
+    answer = db.Column(db.Text)
+    closed = db.Column(db.Boolean, nullable=False, default=False)
+    asked = db.Column(db.DateTime, nullable=False, default=datetime.datetime.utcnow)
+    answered = db.Column(db.DateTime)
+
+    challenge = db.relationship("Challenges", foreign_keys=[challenge_id], lazy="joined")

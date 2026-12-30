@@ -12,6 +12,7 @@ Your script runs in an offline container with four environment variables and mus
 | Variable | Value | Example |
 |---|---|---|
 | `FLAG` | This team's flag, already in your format | `flag{dns_3xf1l_5f1c09a2be47}` |
+| `DECOY_FLAG` | This team's decoy flag: never correct, reported when submitted. Using it is optional | `flag{0123456789abcdef0123}` |
 | `INPUT` | Path of the optional input file you uploaded, or empty | `/work/input/cover.png` |
 | `OUTPUT_DIR` | Folder to write into | `/work/out` |
 | `OUTPUT_NAME` | The download name you chose in the form | `evidence.zip` |

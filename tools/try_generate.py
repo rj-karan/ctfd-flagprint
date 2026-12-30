@@ -33,7 +33,7 @@ def main():
     out_dir = pathlib.Path(args.out).resolve()
     shutil.rmtree(out_dir, ignore_errors=True)
     out_dir.mkdir(parents=True)
-    env = {"FLAG": args.flag, "INPUT": "", "OUTPUT_DIR": str(out_dir), "OUTPUT_NAME": args.name}
+    env = {"FLAG": args.flag, "DECOY_FLAG": "flag{0123456789abcdef0123}", "INPUT": "", "OUTPUT_DIR": str(out_dir), "OUTPUT_NAME": args.name}
 
     if args.docker:
         mounts = ["-v", f"{script}:/work/generate.py:ro", "-v", f"{out_dir}:/work/out"]

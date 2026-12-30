@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block content %}
+  <div class="jumbotron">
+    <div class="container"><h1>{% trans %}Fair play{% endtrans %}</h1></div>
+  </div>
+  <div class="container">
+    {% for category, message in get_flashed_messages(with_categories=true) %}<div class="alert alert-{{ category }}">{{ message }}</div>{% endfor %}
+
+    {% for q in questions %}
+      <div class="card mb-4"><div class="card-body">
+        <h2 class="h5">{% trans %}The organizers have a question{% endtrans %}{% if q.challenge %}: {{ q.challenge.name }}{% endif %}</h2>
+        <p style="white-space: pre-wrap">{{ q.question }}</p>
+        {% if q.closed %}
+          <p style="white-space: pre-wrap">{{ q.answer or '' }}</p>
+          <p class="text-muted mb-0">{% trans %}Closed. Nothing more is needed.{% endtrans %}</p>
+        {% else %}
+          <form method="post">
+            <input type="hidden" name="nonce" value="{{ Session.nonce }}"><input type="hidden" name="question_id" value="{{ q.id }}">
+            <label class="form-label" for="answer-{{ q.id }}">{% trans %}Your answer{% endtrans %}</label>
+            <textarea class="form-control mb-2" id="answer-{{ q.id }}" name="answer" rows="8" maxlength="{{ max_answer }}" required>{{ q.answer or '' }}</textarea>
+            <button class="btn btn-primary" name="action" value="answer">{% trans %}Send answer{% endtrans %}</button>
+            {% if q.answered %}<span class="text-muted ms-2">{% trans %}Sent. You can still change it.{% endtrans %}</span>{% endif %}
+          </form>
+        {% endif %}
+      </div></div>
+    {% endfor %}
+
+    {% if enabled and account_id %}
+      <div class="card mb-4"><div class="card-body">
+        <h2 class="h5">{% trans %}How do you use AI in this event?{% endtrans %}</h2>
+        <form method="post">
+          <input type="hidden" name="nonce" value="{{ Session.nonce }}">
+          {% for key, (label, text) in levels.items() %}
+            <div class="form-check mb-2">
+              <input class="form-check-input" type="radio" id="level-{{ key }}" name="level" value="{{ key }}" {{ 'checked' if mine and mine.level == key }} required>
+              <label class="form-check-label" for="level-{{ key }}"><b>{{ label }}</b><br><span class="text-muted">{{ text }}</span></label>
+            </div>
+          {% endfor %}
+          <button class="btn btn-primary" name="action" value="declare">{% trans %}Save{% endtrans %}</button>
+          <span class="text-muted ms-2">{% if public %}{% trans %}Everyone can see your choice.{% endtrans %}{% else %}{% trans %}Only the organizers see your choice.{% endtrans %}{% endif %}</span>
+        </form>
+      </div></div>
+    {% endif %}
+
+    {% if listed %}
+      <h2 class="h5">{% trans %}Declared AI use{% endtrans %}</h2>
+      <table class="table table-striped">
+        <tbody>{% for name, level in listed %}<tr><td>{{ name }}</td><td>{{ level }}</td></tr>{% endfor %}</tbody>
+      </table>
+    {% endif %}
+  </div>
+{% endblock %}

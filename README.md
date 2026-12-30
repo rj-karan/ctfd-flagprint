@@ -36,7 +36,8 @@
 
 Flagprint is a plugin for [CTFd](https://github.com/CTFd/CTFd). Each team gets a flag nobody else has, usually inside
 a file built just for them. When Team B submits Team A's flag, Team B sees a plain "Incorrect". You see who copied,
-whose flag it was, and when.
+whose flag it was, and when. It also shows which teams look like they are using AI agents or scripts, so you know who
+to ask.
 
 ## Why
 
@@ -52,6 +53,11 @@ image, a pcap, a binary, a zip. Flagprint gives those files per-team flags too, 
 | **Per-team files** | **Replace:** upload a file holding a sample flag and each team downloads a copy with their own. Works on text, binaries, pcaps and inside zips. **Script:** upload a `generate.py` and it builds each team's file in an offline sandbox: stego images, compiled crackmes, encrypted blobs. |
 | **Variants** | For fixed-answer tasks (OSINT, trivia) each team gets one of several versions. Another version's answer counts as sharing. |
 | **Who leaked it** | A wrong submission that matches another team's flag is logged with both teams, the player, IP and time, and pops up on every admin page. |
+| **Trace a leaked file** | Found a challenge file on Discord? Upload it and see which team, player and IP downloaded that exact copy. Also reads writeups and chat exports for anyone's flag. |
+| **Sharing cases** | Who copied from whom across all challenges, whether they ever downloaded their own file, shared IPs, two-way trading, and a CSV of the evidence. |
+| **Which AI is playing** | Names Manus, ChatGPT, Claude Code, Gemini and CTFd MCP bots, by verified signature where they sign requests. Plus an optional AI trap, invented flags, scripts and suspicious speed, on every challenge type. |
+| **AI declarations and questions** | Teams declare No AI, AI-assisted or AI agents; you see who doesn't match. Ask a team how they solved something and get the answer in CTFd. |
+| **Chat alerts** | Discord or Slack message when a flag is shared or a decoy is submitted. |
 | **Admin monitor** | Share alerts, every submission with its owner, flag lookup, teams sharing an IP, an optional Hall of Shame. |
 | **Team flags panel** | On each challenge: every team's flag, their exact file, solve and sharing counts, and **Regenerate** when a flag leaks. |
 | **Bot kill switch** | Every participant API token in one list. Revoke one, a whole team's, or all of them: scripts, CLI clients and AI agents are cut off on their next request, and nobody is logged out. |
@@ -148,11 +154,12 @@ Players download their file from the challenge window as usual:
 
 ## Writing generate.py
 
-Your script gets four environment variables and writes one file into `OUTPUT_DIR`:
+Your script gets five environment variables and writes one file into `OUTPUT_DIR`:
 
 | Variable | Value |
 |---|---|
 | `FLAG` | This team's flag |
+| `DECOY_FLAG` | This team's decoy: looks like a flag, is never correct, and is reported when submitted. Optional to use |
 | `INPUT` | Path of the optional input file, or empty |
 | `OUTPUT_DIR` | Folder to write the result into |
 | `OUTPUT_NAME` | The download name you chose, e.g. `image.png` |
@@ -175,15 +182,19 @@ file. Try a script before uploading with `python tools/try_generate.py generate.
   <img src="docs/images/share-alerts.png" alt="Share alerts: who submitted whose flag, on which challenge, with IP and time">
 </p>
 
-**Admin → Flagprint** has seven tabs:
+**Admin → Flagprint** has eleven tabs:
 
 - **Share alerts:** every time a team submitted another team's flag.
+- **Cases:** the same events grouped by who copied from whom, with context and a CSV export.
+- **Automation:** signs of AI agents and scripts. See [below](#spot-ai-agents-and-automation).
+- **Questions:** ask a team to explain a solve, and read the answer.
 - **All submissions** to per-team challenges, each with whose flag it was.
-- **Flag lookup:** paste a flag from a writeup or a Discord screenshot and see which team it was issued to.
+- **Flag lookup:** paste a flag, or upload a leaked file, writeup or chat export, and see which team it was issued to.
 - **Shared IPs:** addresses used by more than one team. A lead, not proof.
 - **User Tokens:** every participant API token, with revoke buttons. See [below](#cut-off-bots-and-ai-agents).
 - **Hall of Shame:** the public page on or off, auto-add caught teams, add or hide entries by hand.
 - **Per-team challenges:** every challenge that uses per-team flags.
+- **Settings:** the AI trap, AI declarations, the fast-solve limit and the chat webhook.
 
 <p align="center">
   <img src="docs/images/flag-lookup.png" alt="Flag lookup shows which team a flag was issued to">
@@ -202,6 +213,54 @@ New shares pop up on whatever admin page you're on:
 <p align="center">
   <img src="docs/images/alert-toast.png" alt="Flag sharing caught: Root Cause submitted Null Pointers' flag on Exfil" width="440">
 </p>
+
+<p align="center">
+  <img src="docs/images/cases.png" alt="Cases tab: who submitted whose flags, whether they downloaded their own file, and shared IPs">
+</p>
+
+### Spot AI agents and automation
+
+**Automation** answers two questions: is something other than a person playing, and which AI is it?
+
+<p align="center">
+  <img src="docs/images/ai-trap.gif" alt="A challenge looks normal to players, AI tools also read a hidden note with a private link and a decoy flag, and the Automation tab shows which AI opened it and for which team" width="880">
+</p>
+
+<p align="center">
+  <img src="docs/images/automation.png" alt="Automation tab: which AI was identified and how, decoys, invented flags, scripts, fast solves, and whether that matches the team's declaration">
+</p>
+
+| Signal | What it tells you | What it doesn't |
+|---|---|---|
+| **Verified signature** | The request came from that AI service. Manus, ChatGPT's cloud browser and Google's agent sign requests ([Web Bot Auth](https://datatracker.ietf.org/wg/webbotauth/about/)), and Flagprint checks the signature against the operator's published key | What the AI was asked to do |
+| **Opened trap link** | Something fetched an address found only in that team's challenge, and gave that AI's name | The name comes from the user agent, which can be faked |
+| **Names itself** | The client sent an AI's or CTFd bot's user agent: Manus, Claude Code, Gemini CLI, the CTFd MCP servers and others | Also a user agent |
+| **Decoy submitted** | Something followed a note written for AI tools, before or after solving | Someone reading the page source could submit it by hand |
+| **Invented flags** | Right format, but a code nobody was ever given. Stuck language models guess plausible flags | One can be an honest mistake; near misses of the team's own flag aren't counted |
+| **Token or script submissions** | A program sent them | That it was AI: plenty of players script |
+| **Fast solves and bursts** | Solved within a minute of opening, or four or more solves in five minutes | Why. Challenges most teams solve that quickly are left out |
+
+**What can't be seen:** AI in a separate chat window, and agents that drive the player's own browser, such as Claude in
+Chrome, Perplexity Comet and Manus Browser Operator. They look like that player. An agent that solves
+with its own `curl` or Python shows up as a script, without its name, and one that acts like a browser and ignores the
+note leaves nothing. An empty tab never means "no AI".
+
+Nothing here is scored and nobody is banned automatically. What worked for other events is the combination: use the
+signals to choose who to ask, then ask.
+
+- **AI trap** (Settings, off by default): adds a note to per-team challenges that people don't see on the page but AI
+  tools read. It holds a decoy flag and a private link, both unique to the team. Publish your AI rule before you use it.
+- **AI declarations** (Settings, off by default): a **Fair play** page where each team says No AI, AI-assisted or AI
+  agents, public if you like. Automation marks teams whose declaration differs from what was seen. It closes when the
+  event ends.
+- **Questions:** ask a team how they solved a challenge and get the answer in CTFd.
+
+Signature checks need the CTFd server to reach the operators' key pages, and your reverse proxy to pass on `Host`,
+`Signature`, `Signature-Input` and `Signature-Agent`. Otherwise the agent still shows up as "names itself".
+
+In `generate.py`, `DECOY_FLAG` holds the same team's decoy, so you can plant it where only a careless tool would look.
+
+Flagprint stores the IP and user agent of downloads and submissions. Say so in your privacy notice if you need one.
 
 ### Cut off bots and AI agents
 
@@ -272,7 +331,7 @@ git clone https://github.com/CTFd/CTFd && cd CTFd
 pip install -r requirements.txt pytest docker
 git clone https://github.com/rj-karan/ctfd-flagprint CTFd/plugins/flagprint
 mkdir tests/flagprint && touch tests/flagprint/__init__.py
-cp CTFd/plugins/flagprint/tests/test_flagprint.py tests/flagprint/
+cp CTFd/plugins/flagprint/tests/test_*.py tests/flagprint/
 python -m pytest tests/flagprint -p no:randomly
 ```
 

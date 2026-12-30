@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **Trace a file** (Flag lookup): upload a leaked challenge file, writeup or chat export and see whose copy or flag it is
+- **Cases** tab: sharing grouped by who copied from whom, with own-file downloads, shared IPs and a CSV export
+- **Automation** tab: decoys submitted, API-token and script submissions, fast solves and bursts, on every challenge type
+- **AI trap** (off by default): a hidden note that asks automated solvers to submit a decoy flag unique to each team;
+  `generate.py` gets the same value as `DECOY_FLAG`
+- **Named AI agents**: Manus, ChatGPT, Google and other signing agents are verified by Web Bot Auth signature; Claude Code,
+  Gemini CLI, CTFd MCP servers and others are recognised by user agent, on every request rather than only submissions
+- The AI trap note carries a private link per team, which shows which AI opened it
+- **Invented flags**: wrong submissions in the exact flag format with a code nobody was given
+- **AI declarations** on a Fair play page (off by default), compared with what was seen
+- **Questions**: ask a team to explain a solve and get the answer in CTFd
+- Discord and Slack alerts for shared flags and decoys, without the flag in the message
+- Fixed: players could download per-team files while challenge visibility was set to admins only
+- Fixed: per-team files were blocked after the event even with "view after CTF" on
+- Fixed: files could be downloaded before a challenge's scheduled release or outside its module, and setting a
+  release time failed (CTFd after 3.8.9)
+- Fixed: a team name starting with `=` could run as a formula in the Team flags CSV
+- Faster **All submissions** tab on large events
+- New tables only; they are created on the next start, nothing to run
+
 - **User Tokens** tab: list every participant API token and revoke one, a team's, or all of them, without logging
   anyone out; admin tokens are never touched. Contributed by @aigo-admin (#17, #19)
 - Script delivery shows which sandbox image will run scripts, or that none is present with the exact `docker pull`,
