@@ -10,7 +10,10 @@ import zipfile
 from flask import current_app
 from werkzeug.utils import secure_filename
 
+from .flags import decoy_for
+
 SCRIPT_NAME = "generate.py"
+TEST_DECOY = "flag{0123456789abcdef0123}"  # what the test run on save passes as DECOY_FLAG
 # generate.py runs in the Flagprint sandbox image: Python plus C, Rust and binary tools for rev/pwn builds
 # (see generator/Dockerfile). The first image present on the host wins; plain Python is the last resort.
 SANDBOX_IMAGES = [
@@ -237,7 +240,7 @@ def sandbox_status():
                                    f"(no gcc, Pillow or other tools). Run: docker pull {SANDBOX_IMAGES[0]}"}
 
 
-def run_script(script, output_name, flag, input_item=None, label="test"):
+def run_script(script, output_name, flag, input_item=None, label="test", decoy=TEST_DECOY):
     """Run a generate.py in a locked-down container and return the file it wrote.
 
     `script` is the script's bytes, `input_item` an optional (name, bytes) input file."""
@@ -265,6 +268,7 @@ def run_script(script, output_name, flag, input_item=None, label="test"):
         command=["sh", "-c", "mkdir -p /work/out && cd /work && python generate.py"],
         environment={
             "FLAG": flag,
+            "DECOY_FLAG": decoy,
             "INPUT": f"/work/input/{input_item[0]}" if input_item else "",
             "OUTPUT_DIR": "/work/out",
             "OUTPUT_NAME": output_name or "",
@@ -299,13 +303,13 @@ def run_script(script, output_name, flag, input_item=None, label="test"):
         container.remove(force=True)
 
 
-def _run_script(challenge, flag):
+def _run_script(challenge, flag, decoy):
     script = read_bytes(script_path(challenge.id))
     if script is None:
         raise GenerationError("No generate.py uploaded for this challenge.")
     found = input_file(challenge.id)
     item = (found[0], read_bytes(found[1])) if found else None
-    return run_script(script, challenge.filename, flag, item, label=challenge.id)
+    return run_script(script, challenge.filename, flag, item, label=challenge.id, decoy=decoy)
 
 
 def _lock_for(key):
@@ -324,7 +328,7 @@ def issued_file(challenge, account_id, flag):
         if challenge.delivery == "replace":
             data = _replace(challenge, flag)
         elif challenge.delivery == "script":
-            data = _run_script(challenge, flag)
+            data = _run_script(challenge, flag, decoy_for(challenge, account_id))
         else:
             raise GenerationError("This challenge has no per-team file.")
         os.makedirs(os.path.dirname(path), exist_ok=True)

@@ -1,9 +1,11 @@
 """Flagprint: per-team flags and files for CTFd, shared-flag detection and an admin monitor."""
+import datetime
 import json
 import os
 
 from flask import (
     Blueprint,
+    Response,
     abort,
     flash,
     g,
@@ -29,23 +31,40 @@ from CTFd.plugins.challenges.decay import DECAY_FUNCTIONS
 from CTFd.plugins.migrations import upgrade
 from CTFd.utils import get_config, set_config
 from CTFd.utils.config import is_teams_mode
-from CTFd.utils.dates import ctf_ended, ctf_paused, ctf_started
+from CTFd.utils.config.visibility import challenges_visible
+from CTFd.utils.dates import ctf_ended, ctf_paused, ctf_started, view_after_ctf
 from CTFd.utils.decorators import admins_only, authed_only, require_verified_emails
 from CTFd.utils.modes import get_model
-from CTFd.utils.user import get_ip, is_admin
+from CTFd.utils.user import get_current_user, get_ip, is_admin
 
-from . import files
+try:  # CTFd after 3.8.9: scheduled releases and modules
+    from CTFd.utils.modules import can_access_challenge
+except ImportError:
+    def can_access_challenge(challenge, user):
+        return True
+
+from . import evidence, files, notify
 from .flags import (
     _secret,
     regenerate,
     versions,
     classify,
+    code_index,
     current_account_id,
     flag_for,
     identify_flag,
     variant_index,
 )
-from .models import DELIVERY_MODES, TEAM_CODE_TOKEN, TEST_TEAM_CODE, PersonalChallenge, ShameEntry, ShareEvent
+from .models import (
+    DELIVERY_MODES,
+    TEAM_CODE_TOKEN,
+    TEST_TEAM_CODE,
+    BaitEvent,
+    FlagRotation,
+    PersonalChallenge,
+    ShameEntry,
+    ShareEvent,
+)
 
 # Players can see asset paths in the challenge API, so every path follows the folder the plugin is installed in.
 # Install it under a neutral name (e.g. CTFd/plugins/classic) and nothing player-facing mentions Flagprint.
@@ -82,13 +101,22 @@ def per_team_challenges():
 
 
 def record_if_shared(user, team, challenge, request):
-    """After a wrong submission: if it is another account's flag, log it and add a Hall of Shame entry."""
+    """After a wrong submission: if it is another account's flag, log it and add a Hall of Shame entry.
+    A decoy flag is logged separately: it points to automation, not to sharing."""
     data = request.form or request.get_json()
     submission = data["submission"].strip()
     account_id = team.id if (is_teams_mode() and team) else user.id
     verdict = classify(challenge, submission, account_id)
+    if verdict.status == "decoy":
+        _record_bait(user, account_id, challenge, verdict.owner_account_id, submission, request)
+        return
     if verdict.status != "shared":
         return
+    # Chat hears about each copied flag once, however many times it is retried.
+    repeat = ShareEvent.query.filter_by(
+        challenge_id=challenge.id, submitter_account_id=account_id,
+        owner_account_id=verdict.owner_account_id, variant=verdict.variant,
+    ).first()
     db.session.add(
         ShareEvent(
             challenge_id=challenge.id,
@@ -113,6 +141,22 @@ def record_if_shared(user, team, challenge, request):
             )
         )
     db.session.commit()
+    if repeat is None:
+        owner = ("Flag issued to ", _account_label(verdict.owner_account_id)) if verdict.owner_account_id else (
+            "Answer to ", f"variant #{(verdict.variant or 0) + 1}")
+        notify.send(["Flag sharing: ", _account_label(account_id), " on ", challenge.name, ". " + owner[0], owner[1], "."])
+
+
+def _record_bait(user, account_id, challenge, owner_id, submission, request):
+    repeat = BaitEvent.query.filter_by(challenge_id=challenge.id, submitter_account_id=account_id).first()
+    db.session.add(BaitEvent(
+        challenge_id=challenge.id, user_id=user.id, submitter_account_id=account_id, owner_account_id=owner_id,
+        provided=submission, ip=get_ip(req=request), user_agent=evidence.user_agent(request),
+    ))
+    db.session.commit()
+    if repeat is None:
+        notify.send(["Decoy flag submitted: ", _account_label(account_id), " on ", challenge.name,
+                     ". A sign of automated solving; review before acting."])
 
 
 class PersonalValueChallenge(BaseChallenge):
@@ -143,6 +187,15 @@ class PersonalValueChallenge(BaseChallenge):
         Returns (model fields, plan); the plan says which files to write once the row exists.
         Raises GenerationError with a message for the admin if anything is wrong."""
         data = {k: v for k, v in dict(data).items() if k != "flags"}
+        if isinstance(data.get("scheduled_at"), str):  # CTFd after 3.8.9 sends the release time as text
+            text = data["scheduled_at"].strip()
+            try:
+                moment = datetime.datetime.fromisoformat(text.replace("Z", "+00:00")) if text else None
+            except ValueError:
+                raise files.GenerationError("The release time could not be read.")
+            if moment and moment.tzinfo:
+                moment = moment.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+            data["scheduled_at"] = moment
         extras = {k: data.pop(k, None) for k in cls.EXTRA_FIELDS}
 
         def current(key, default=None):
@@ -274,6 +327,11 @@ class PersonalValueChallenge(BaseChallenge):
                     "filename": challenge.filename,
                 }
             )
+        else:
+            # API clients read this field; the challenge window gets the same note in view.html.
+            note = evidence.trap_text(challenge, current_account_id())
+            if note:
+                data["description"] = f"{data['description'] or ''}\n\n{note}"
         return data
 
     @classmethod
@@ -298,6 +356,8 @@ class PersonalValueChallenge(BaseChallenge):
     @classmethod
     def delete(cls, challenge):
         ShareEvent.query.filter_by(challenge_id=challenge.id).delete()
+        FlagRotation.query.filter_by(challenge_id=challenge.id).delete()
+        evidence.forget_challenge(challenge.id)
         files.delete_all(challenge.id)
         super().delete(challenge)
 
@@ -320,9 +380,11 @@ def view_context(challenge):
     """What the challenge popup shows the current player: their own file link or variant text."""
     personal = PersonalChallenge.query.filter_by(id=challenge.id).first()
     account_id = current_account_id()
-    context = {"description": None, "download": None, "preview": account_id is None}
+    context = {"description": None, "download": None, "trap": None, "preview": account_id is None}
     if personal is None or account_id is None:
         return context
+    if not is_admin():
+        context["trap"] = evidence.trap_text(personal, account_id)
     if personal.delivery == "variants":
         index = variant_index(personal, account_id)
         if index is not None:
@@ -373,8 +435,13 @@ def download(challenge_id):
     if account_id is None:
         abort(403)
     if not is_admin():
-        if challenge.state == "hidden" or not ctf_started() or ctf_paused() or ctf_ended():
+        # The same rules CTFd applies to its own challenge files.
+        if challenge.state != "visible" or not challenges_visible() or not ctf_started() or ctf_paused():
             abort(403)
+        if ctf_ended() and not view_after_ctf():
+            abort(403)
+        if not can_access_challenge(challenge, get_current_user()):
+            abort(404)  # not released yet, or in a module this player is not in
         if _locked(challenge, account_id):
             abort(403)  # the same rule CTFd applies to the challenge itself: prerequisites first
     try:
@@ -383,6 +450,8 @@ def download(challenge_id):
         if is_admin():
             return str(error), 500
         abort(500)
+    if not is_admin() and request.method == "GET":
+        evidence.record_download(challenge.id, get_current_user().id, account_id, get_ip(), path)
     return send_file(path, as_attachment=True, download_name=challenge.filename, max_age=0)
 
 
@@ -404,9 +473,12 @@ def monitor():
         query = Submissions.query.filter(Submissions.challenge_id.in_([c.id for c in per_team] or [-1]))
         if challenge_id:
             query = query.filter_by(challenge_id=challenge_id)
+        by_id, indexes = {c.id: c for c in per_team}, {}
         for submission in query.order_by(Submissions.date.desc()).limit(500).all():
-            challenge = next(c for c in per_team if c.id == submission.challenge_id)
-            match = identify_flag(challenge, submission.provided)
+            challenge = by_id[submission.challenge_id]
+            if challenge.id not in indexes:
+                indexes[challenge.id] = code_index(challenge.id)
+            match = identify_flag(challenge, submission.provided, indexes[challenge.id])
             submissions.append({"row": submission, "challenge": challenge, "match": match})
 
     shared_ips = []
@@ -466,8 +538,7 @@ def monitor():
         if lookup is None:
             lookup = {"challenge": None, "match": None}
 
-    return render_template(
-        "flagprint_monitor.html",
+    return _render_monitor(
         section=section,
         personal=personal,
         per_team=per_team,
@@ -476,9 +547,23 @@ def monitor():
         submissions=submissions,
         shared_ips=shared_ips,
         lookup=lookup,
+        cases=evidence.cases() if section == "cases" else [],
+        automation=evidence.automation() if section == "automation" else [],
         shame=shame,
         tokens_list=tokens_list,
         accounts=accounts,
+    )
+
+
+def _render_monitor(section, **context):
+    empty = dict(personal=[], per_team=[], challenge_id=None, alerts=[], submissions=[], shared_ips=[], lookup=None,
+                 cases=[], automation=[], shame=[], tokens_list=[], accounts=[], trace=None)
+    return render_template(
+        "flagprint_monitor.html",
+        section=section,
+        **{**empty, **context},
+        ev=evidence,
+        webhook_host=notify.webhook_host(),
         shame_enabled=shame_enabled(),
         shame_auto=shame_auto(),
         account_label=_account_label,
@@ -488,6 +573,62 @@ def monitor():
             **({"team_id": account_id} if is_teams_mode() else {"user_id": account_id}),
         ),
     )
+
+
+@blueprint.route("/admin/flagprint/trace", methods=["POST"])
+@admins_only
+def trace_file():
+    """Lookup by file: a leaked download, or a writeup or chat export with flags in it."""
+    upload = request.files.get("file")
+    data = upload.stream.read(evidence.MAX_TRACE_BYTES + 1) if upload else b""
+    if not data or len(data) > evidence.MAX_TRACE_BYTES:
+        flash("Choose a file of up to 200 MB.", "danger")
+        return redirect(url_for("flagprint.monitor", section="lookup"))
+    per_team = per_team_challenges()
+    result = evidence.trace(data, per_team)
+    result["name"] = upload.filename
+    return _render_monitor(section="lookup", per_team=per_team, trace=result)
+
+
+@blueprint.route("/admin/flagprint/evidence.csv")
+@admins_only
+def evidence_csv():
+    return Response(evidence.evidence_csv(_account_label), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=flagprint-evidence.csv"})
+
+
+@blueprint.route("/admin/flagprint/settings", methods=["POST"])
+@admins_only
+def save_settings():
+    back = redirect(url_for("flagprint.monitor", section="settings"))
+    form = request.form
+    if form.get("action") == "test":
+        url = get_config(notify.WEBHOOK_KEY)
+        error = notify.post(url, ["Flagprint test message: alerts will appear here."]) if url else "no webhook saved"
+        flash(f"The test message failed: {error}." if error else "Test message sent.", "danger" if error else "success")
+        return back
+    note = form.get("trap_note", "").strip()
+    seconds = form.get("fast_seconds", type=int)
+    webhook = form.get("webhook", "").strip()
+    problem = None
+    if note and evidence.DECOY_TOKEN not in note:
+        problem = "The trap note must contain {decoy}."
+    elif seconds is None or not 1 <= seconds <= 3600:
+        problem = "Fast solve must be between 1 and 3600 seconds."
+    elif webhook and not notify.valid_url(webhook):
+        problem = "The webhook must be an https:// address."
+    if problem:
+        flash(problem + " Nothing was saved.", "danger")
+        return back
+    set_config(evidence.TRAP_KEY, "true" if form.get("trap") == "on" else "false")
+    set_config(evidence.TRAP_NOTE_KEY, note)
+    set_config(evidence.FAST_KEY, seconds)
+    if form.get("remove_webhook") == "on":
+        set_config(notify.WEBHOOK_KEY, "")
+    elif webhook:
+        set_config(notify.WEBHOOK_KEY, webhook)
+    flash("Settings saved.", "success")
+    return back
 
 
 @blueprint.route("/admin/flagprint/shame", methods=["POST"])
@@ -727,6 +868,7 @@ def form_state(challenge):
 
 def load(app):
     upgrade(plugin_name=PLUGIN_DIR)
+    evidence.mark_start()
     _secret()  # settle the flag secret before any worker issues a flag
     CHALLENGE_CLASSES[PersonalValueChallenge.id] = PersonalValueChallenge
     # Create/update forms explain how the flags work, so only admins may fetch them
@@ -744,6 +886,11 @@ def load(app):
         flagprint_view=view_context, flagprint_shame_enabled=shame_enabled, flagprint_form_state=form_state,
         flagprint_assets=ASSETS.lstrip("/"),
     )
+    @app.after_request
+    def record_client(response):
+        evidence.record_client(request, response)
+        return response
+
     register_admin_plugin_menu_bar("Flagprint", "/admin/flagprint")
 
     @app.before_request

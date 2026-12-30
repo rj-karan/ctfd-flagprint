@@ -90,12 +90,18 @@
     }
   }
 
+  // Team names are chosen by players: a leading = + - @ would run as a formula when the CSV is opened.
+  function csvCell(value) {
+    const text = String(value);
+    return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+  }
+
   function exportCsv() {
     const header = ["team", "flag", "version", "solved", "wrong_attempts", "leaked", "copied"];
     const lines = [header.join(",")];
     data.rows.forEach(r => {
       lines.push([r.name, r.flag || "", r.version, r.solved || "", r.fails, r.leaked, r.copied]
-        .map(v => `"${String(v).replace(/"/g, '""')}"`).join(","));
+        .map(csvCell).join(","));
     });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));

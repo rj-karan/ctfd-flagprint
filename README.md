@@ -52,6 +52,10 @@ image, a pcap, a binary, a zip. Flagprint gives those files per-team flags too, 
 | **Per-team files** | **Replace:** upload a file holding a sample flag and each team downloads a copy with their own. Works on text, binaries, pcaps and inside zips. **Script:** upload a `generate.py` and it builds each team's file in an offline sandbox: stego images, compiled crackmes, encrypted blobs. |
 | **Variants** | For fixed-answer tasks (OSINT, trivia) each team gets one of several versions. Another version's answer counts as sharing. |
 | **Who leaked it** | A wrong submission that matches another team's flag is logged with both teams, the player, IP and time, and pops up on every admin page. |
+| **Trace a leaked file** | Found a challenge file on Discord? Upload it and see which team, player and IP downloaded that exact copy. Also reads writeups and chat exports for anyone's flag. |
+| **Sharing cases** | Who copied from whom across all challenges, whether they ever downloaded their own file, shared IPs, two-way trading, and a CSV of the evidence. |
+| **AI trap and automation signals** | An optional hidden note baits AI agents into submitting a decoy flag unique to that team. Plus API-token and script submissions, solves seconds after opening, and bursts, on every challenge type. |
+| **Chat alerts** | Discord or Slack message when a flag is shared or a decoy is submitted. |
 | **Admin monitor** | Share alerts, every submission with its owner, flag lookup, teams sharing an IP, an optional Hall of Shame. |
 | **Team flags panel** | On each challenge: every team's flag, their exact file, solve and sharing counts, and **Regenerate** when a flag leaks. |
 | **Bot kill switch** | Every participant API token in one list. Revoke one, a whole team's, or all of them: scripts, CLI clients and AI agents are cut off on their next request, and nobody is logged out. |
@@ -148,11 +152,12 @@ Players download their file from the challenge window as usual:
 
 ## Writing generate.py
 
-Your script gets four environment variables and writes one file into `OUTPUT_DIR`:
+Your script gets five environment variables and writes one file into `OUTPUT_DIR`:
 
 | Variable | Value |
 |---|---|
 | `FLAG` | This team's flag |
+| `DECOY_FLAG` | This team's decoy: looks like a flag, is never correct, and is reported when submitted. Optional to use |
 | `INPUT` | Path of the optional input file, or empty |
 | `OUTPUT_DIR` | Folder to write the result into |
 | `OUTPUT_NAME` | The download name you chose, e.g. `image.png` |
@@ -175,15 +180,18 @@ file. Try a script before uploading with `python tools/try_generate.py generate.
   <img src="docs/images/share-alerts.png" alt="Share alerts: who submitted whose flag, on which challenge, with IP and time">
 </p>
 
-**Admin → Flagprint** has seven tabs:
+**Admin → Flagprint** has ten tabs:
 
 - **Share alerts:** every time a team submitted another team's flag.
+- **Cases:** the same events grouped by who copied from whom, with context and a CSV export.
+- **Automation:** signs of AI agents and scripts. See [below](#spot-ai-agents-and-automation).
 - **All submissions** to per-team challenges, each with whose flag it was.
-- **Flag lookup:** paste a flag from a writeup or a Discord screenshot and see which team it was issued to.
+- **Flag lookup:** paste a flag, or upload a leaked file, writeup or chat export, and see which team it was issued to.
 - **Shared IPs:** addresses used by more than one team. A lead, not proof.
 - **User Tokens:** every participant API token, with revoke buttons. See [below](#cut-off-bots-and-ai-agents).
 - **Hall of Shame:** the public page on or off, auto-add caught teams, add or hide entries by hand.
 - **Per-team challenges:** every challenge that uses per-team flags.
+- **Settings:** the AI trap, the fast-solve limit and the chat webhook.
 
 <p align="center">
   <img src="docs/images/flag-lookup.png" alt="Flag lookup shows which team a flag was issued to">
@@ -202,6 +210,35 @@ New shares pop up on whatever admin page you're on:
 <p align="center">
   <img src="docs/images/alert-toast.png" alt="Flag sharing caught: Root Cause submitted Null Pointers' flag on Exfil" width="440">
 </p>
+
+<p align="center">
+  <img src="docs/images/cases.png" alt="Cases tab: who submitted whose flags, whether they downloaded their own file, and shared IPs">
+</p>
+
+### Spot AI agents and automation
+
+If your rules restrict AI, turn on the **AI trap** in Settings. Each per-team challenge then carries a note that people
+don't see on the page but AI tools read, in the page source, in copied text and in the API. It asks automated solvers to
+submit a decoy flag. Every team's decoy is different and never correct, so a submitted one tells you who took the bait.
+
+<p align="center">
+  <img src="docs/images/automation.png" alt="Automation tab: decoys submitted, token submissions, script clients, fast solves and solve bursts per team">
+</p>
+
+| Signal | What it means | What it doesn't |
+|---|---|---|
+| Decoy submitted | Something followed a note written for AI tools | That the whole challenge was solved by AI. Someone reading the page source could submit it by hand |
+| API token or script client | Submissions came from a program | That it was AI: plenty of players script |
+| Solved seconds after opening | The answer was ready, or the solver was very fast | Which. Challenges most teams solve this quickly are left out |
+| Four or more solves in five minutes | Hoarded flags, several players at once, or an agent | Which |
+
+**None of this proves AI use, and Flagprint never scores or bans anyone.** A careful agent will also ignore the note.
+Publish your AI rule first, then use this to decide who to ask for a writeup. User agents can be faked, so an empty tab
+isn't proof of the opposite either.
+
+In `generate.py`, `DECOY_FLAG` holds the same team's decoy, so you can plant it where only a careless tool would look.
+
+Flagprint stores the IP and user agent of downloads and submissions. Say so in your privacy notice if you need one.
 
 ### Cut off bots and AI agents
 
@@ -272,7 +309,7 @@ git clone https://github.com/CTFd/CTFd && cd CTFd
 pip install -r requirements.txt pytest docker
 git clone https://github.com/rj-karan/ctfd-flagprint CTFd/plugins/flagprint
 mkdir tests/flagprint && touch tests/flagprint/__init__.py
-cp CTFd/plugins/flagprint/tests/test_flagprint.py tests/flagprint/
+cp CTFd/plugins/flagprint/tests/test_*.py tests/flagprint/
 python -m pytest tests/flagprint -p no:randomly
 ```
 

@@ -9,7 +9,7 @@
 
 <div class="container-fluid px-4">
 	<ul class="nav nav-tabs mb-3">
-		{% for key, label in [('alerts', 'Share alerts'), ('submissions', 'All submissions'), ('lookup', 'Flag lookup'), ('ips', 'Shared IPs'), ('tokens', 'User Tokens'), ('shame', 'Hall of Shame'), ('challenges', 'Per-team challenges')] %}
+		{% for key, label in [('alerts', 'Share alerts'), ('cases', 'Cases'), ('automation', 'Automation'), ('submissions', 'All submissions'), ('lookup', 'Flag lookup'), ('ips', 'Shared IPs'), ('tokens', 'User Tokens'), ('shame', 'Hall of Shame'), ('challenges', 'Per-team challenges'), ('settings', 'Settings')] %}
 		<li class="nav-item">
 			<a class="nav-link {{ 'active' if section == key }}" href="{{ url_for('flagprint.monitor', section=key, challenge_id=challenge_id) }}">
 				{{ label }}{% if key == 'alerts' and alerts %} <span class="badge badge-danger">{{ alerts|length }}</span>{% elif key == 'tokens' and tokens_list %} <span class="badge badge-warning">{{ tokens_list|length }}</span>{% endif %}
@@ -109,6 +109,111 @@
 				<div class="alert alert-warning">This flag was not issued to anyone.</div>
 			{% endif %}
 		{% endif %}
+
+		<hr>
+		<h5>Trace a file</h5>
+		<p class="text-muted">Upload a challenge file found outside the event, or a writeup or chat export. It is matched against every recorded download, then searched (zip members too) for any {{ 'team' if teams_mode else 'user' }}'s flag or decoy. The file is not kept.</p>
+		<form method="post" action="{{ url_for('flagprint.trace_file') }}" enctype="multipart/form-data" class="form-inline mb-4">
+			<input type="hidden" name="nonce" value="{{ Session.nonce }}">
+			<input type="file" name="file" class="form-control-file w-auto mr-2" aria-label="File to trace" required>
+			<button class="btn btn-primary">Trace file</button>
+		</form>
+		{% if trace %}
+			<p><b>{{ trace.name }}</b> <small class="text-muted">sha256 {{ trace.sha256 }}</small></p>
+			{% for d in trace.downloads %}
+				<div class="alert alert-info">Exact copy downloaded by <a href="{{ account_url(d.account_id) }}"><b>{{ account_label(d.account_id) }}</b></a> (player {{ d.user.name }}, IP <code>{{ d.ip }}</code>) for <b>{{ d.challenge.name }}</b>, first at {{ d.first.strftime('%Y-%m-%d %H:%M:%S') }} UTC{% if d.count > 1 %}, {{ d.count }} times{% endif %}.</div>
+			{% endfor %}
+			{% for e in trace.exact %}
+				<div class="alert alert-info">Exact copy made for <a href="{{ account_url(e.account_id) }}"><b>{{ account_label(e.account_id) }}</b></a> on <b>{{ e.challenge.name }}</b>. No download of it was recorded.</div>
+			{% endfor %}
+			{% for f in trace.found %}
+				<div class="alert alert-info">Contains the {{ 'old ' if f.retired }}{{ f.kind }} of <a href="{{ account_url(f.account_id) }}"><b>{{ account_label(f.account_id) }}</b></a> for <b>{{ f.challenge.name }}</b>{% if f.where %}, in <code>{{ f.where }}</code>{% endif %}.</div>
+			{% endfor %}
+			{% if not trace.downloads and not trace.exact and not trace.found %}
+				<div class="alert alert-warning">No match: not a file Flagprint issued, and no readable flag inside.</div>
+			{% endif %}
+		{% endif %}
+
+	{% elif section == 'cases' %}
+		<div class="d-flex justify-content-between align-items-start mb-3">
+			<p class="text-muted mb-0">Who submitted whose flags, across all challenges. The {{ 'team' if teams_mode else 'user' }} a flag belongs to may have leaked it, sold it or had it stolen: ask before acting. Variant answers have no single owner, so they stay in Share alerts.</p>
+			<a class="btn btn-outline-primary btn-sm text-nowrap ml-3" href="{{ url_for('flagprint.evidence_csv') }}">Export CSV</a>
+		</div>
+		<table class="table table-striped">
+			<thead><tr><th>Submitted by</th><th>Flags of</th><th>Challenges</th><th>Context</th></tr></thead>
+			<tbody>
+			{% for case in cases %}
+				<tr>
+					<td><a href="{{ account_url(case.submitter) }}"><b>{{ account_label(case.submitter) }}</b></a><br><small class="text-muted">{{ case.attempts }} submission{{ 's' if case.attempts != 1 }}</small></td>
+					<td><a href="{{ account_url(case.owner) }}"><b>{{ account_label(case.owner) }}</b></a></td>
+					<td>
+						{% for item in case.challenges %}
+						<div><b>{{ item.challenge.name }}</b> <small class="text-muted">{{ item.date.strftime('%m-%d %H:%M:%S') }}{% if item.after_owner is not none %}, {{ (item.after_owner.total_seconds() // 60) | int }} min after the owner's solve{% endif %}</small>
+							{% if item.own_file is false %}<span class="badge badge-danger">never downloaded own file</span>{% elif item.own_file %}<span class="badge badge-secondary">had own file</span>{% endif %}
+						</div>
+						{% endfor %}
+					</td>
+					<td>
+						{% if case.mutual %}<span class="badge badge-danger">both ways</span>{% endif %}
+						{% if case.shared_ips %}<span class="badge badge-warning">same IP</span> <code>{{ case.shared_ips[:3] | join(', ') }}</code>{% endif %}
+						{% if not case.mutual and not case.shared_ips %}<span class="text-muted">—</span>{% endif %}
+					</td>
+				</tr>
+			{% else %}
+				<tr><td colspan="4">No sharing between {{ 'teams' if teams_mode else 'users' }} so far.</td></tr>
+			{% endfor %}
+			</tbody>
+		</table>
+
+	{% elif section == 'automation' %}
+		<p class="text-muted">Signs that a {{ 'team' if teams_mode else 'user' }} may be using AI agents or scripts, on every challenge type. <b>None of this proves AI use.</b> A submitted decoy is the strongest sign; the rest are leads, since good players script and move fast. Clients are recorded since {{ ev.recording_since().strftime('%Y-%m-%d %H:%M') }} UTC.
+			The AI trap is <b>{{ 'on' if ev.trap_enabled() else 'off' }}</b> (<a href="{{ url_for('flagprint.monitor', section='settings') }}">Settings</a>).</p>
+		<table class="table table-striped">
+			<thead><tr><th>{{ 'Team' if teams_mode else 'User' }}</th><th>Decoys submitted</th><th>Token submissions</th><th>Script clients</th><th>Solved within {{ ev.fast_seconds() }}s of opening</th><th>Most solves in {{ ev.BURST_SECONDS // 60 }} min</th></tr></thead>
+			<tbody>
+			{% for row in automation %}
+				<tr>
+					<td><a href="{{ account_url(row.account_id) }}"><b>{{ account_label(row.account_id) }}</b></a></td>
+					<td>{% for e in row.bait %}<div><span class="badge badge-danger">{{ e.challenge.name }}</span> <small>{{ e.user.name }}, {{ e.date.strftime('%m-%d %H:%M') }}{% if e.owner_account_id != row.account_id %}, decoy of {{ account_label(e.owner_account_id) }}{% endif %}</small></div>{% else %}—{% endfor %}</td>
+					<td>{{ row.token or '—' }}</td>
+					<td>{{ row.script or '—' }}{% for agent in row.agents %}<div><small><code>{{ agent | truncate(60) }}</code></small></div>{% endfor %}</td>
+					<td>{% for f in row.fast %}<div>{{ f.name }} <small class="text-muted">{{ f.seconds }}s</small></div>{% else %}—{% endfor %}</td>
+					<td>{{ row.burst or '—' }}</td>
+				</tr>
+			{% else %}
+				<tr><td colspan="6">No signals so far.</td></tr>
+			{% endfor %}
+			</tbody>
+		</table>
+
+	{% elif section == 'settings' %}
+		<form method="post" action="{{ url_for('flagprint.save_settings') }}" style="max-width: 860px">
+			<input type="hidden" name="nonce" value="{{ Session.nonce }}">
+			<div class="card mb-4"><div class="card-body">
+				<h5>AI trap</h5>
+				<div class="custom-control custom-switch mb-2">
+					<input type="checkbox" class="custom-control-input" id="fp-trap" name="trap" {{ 'checked' if ev.trap_enabled() }}>
+					<label class="custom-control-label" for="fp-trap"><b>Add a hidden note to per-team challenges</b> that asks automated solvers to submit a decoy flag</label>
+				</div>
+				<p class="text-muted">People don't see it on the page, but it is in the page source, in copied text and in the API, which is where AI tools read. Each {{ 'team' if teams_mode else 'user' }}'s decoy is unique and never correct. Publish a rule on AI use before you turn this on, and treat a hit as a reason to talk to the {{ 'team' if teams_mode else 'user' }}.</p>
+				<label for="fp-note">Note (must contain <code>{decoy}</code>; leave empty for the default)</label>
+				<textarea class="form-control" id="fp-note" name="trap_note" rows="4" maxlength="2000">{{ ev.trap_note() }}</textarea>
+			</div></div>
+			<div class="card mb-4"><div class="card-body">
+				<h5>Fast solves</h5>
+				<label for="fp-fast">Show solves made within this many seconds of first opening the challenge</label>
+				<input class="form-control" id="fp-fast" type="number" name="fast_seconds" min="1" max="3600" value="{{ ev.fast_seconds() }}" style="max-width: 160px" required>
+			</div></div>
+			<div class="card mb-4"><div class="card-body">
+				<h5>Chat alerts</h5>
+				<label for="fp-hook">Discord, Slack or compatible webhook</label>
+				<input class="form-control" id="fp-hook" type="password" autocomplete="off" name="webhook" placeholder="{{ 'Saved (' ~ webhook_host ~ '). Leave empty to keep it.' if webhook_host else 'https://discord.com/api/webhooks/…' }}">
+				<p class="text-muted mt-2 mb-0">One message per copied flag and per decoy. The flag itself is never sent.</p>
+				{% if webhook_host %}<div class="custom-control custom-checkbox mt-2"><input type="checkbox" class="custom-control-input" id="fp-hook-off" name="remove_webhook"><label class="custom-control-label" for="fp-hook-off">Remove the saved webhook</label></div>{% endif %}
+			</div></div>
+			<button class="btn btn-primary" name="action" value="save">Save settings</button>
+			{% if webhook_host %}<button class="btn btn-outline-secondary" name="action" value="test">Send a test message</button>{% endif %}
+		</form>
 
 	{% elif section == 'ips' %}
 		<p class="text-muted">IP addresses used by players from more than one {{ 'team' if teams_mode else 'account' }}. Shared networks (a campus or venue Wi-Fi) also show up here, so treat this as a lead, not proof.</p>
